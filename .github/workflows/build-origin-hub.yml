@@ -1,0 +1,81 @@
+name: Build Windows Origin Hub
+on:
+  workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: Publish tested build as a Windows preview release
+        type: boolean
+        default: false
+  push:
+    paths:
+      - 'hub/**'
+      - '.github/workflows/build-origin-hub.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Extract and validate source archive
+        shell: pwsh
+        run: |
+          python -c "import base64,zipfile,io,pathlib; b=base64.b64decode(pathlib.Path('hub/buildkit-v1.1.0.zip.b64').read_text().strip(),validate=True); z=zipfile.ZipFile(io.BytesIO(b)); assert z.testzip() is None; assert set(z.namelist())=={'origin_hub.py','tr_export.py','launcher.py','installer.iss','requirements-build.txt','Build_Windows.bat'}; z.extractall('build-hub')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install build dependencies
+        working-directory: build-hub
+        run: python -m pip install -r requirements-build.txt
+      - name: Test source and typed payload validation
+        working-directory: build-hub
+        shell: pwsh
+        run: |
+          python -m compileall -q .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import origin_hub as h; p={'mode':'raman','measured':[[100,2],[101,3]],'fit':[],'raw':[],'x_label':'Raman shift (cm'+chr(8315)+chr(185)+')','y_label':'Intensity (a.u.)'}; assert h.validate_plot(p)==p; assert h.finite(1.0) and not h.finite(float('nan')); assert h.LOCAL=='http://127.0.0.1:8765'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build portable Windows app
+        working-directory: build-hub
+        shell: pwsh
+        run: |
+          python -m PyInstaller --clean --noconfirm --onedir --windowed --name MaterialsStudioHub --collect-all originpro --hidden-import win32com.client --hidden-import pythoncom --hidden-import pystray._win32 launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path 'dist/MaterialsStudioHub/MaterialsStudioHub.exe')) { throw 'Missing exe' }
+      - name: Build per-user Windows installer
+        working-directory: build-hub
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          & $iscc installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $asset = 'installer-output/MaterialsStudioHub-Setup.exe'
+          if (!(Test-Path $asset)) { throw 'Installer missing' }
+          $hash=(Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path 'installer-output/SHA256.txt' -Value "$hash  MaterialsStudioHub-Setup.exe" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MaterialsStudioHub-Windows-Preview
+          path: build-hub/installer-output/*
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_preview
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MaterialsStudioHub-Windows-Preview
+          path: release
+      - name: Publish preview installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create v1.1.0 release/MaterialsStudioHub-Setup.exe release/SHA256.txt --target "${{ github.sha }}" --title "Origin Hub 1.1.0 Windows Preview" --prerelease --notes "Unsigned Windows x64 per-user installer; no separate Python installation required. Includes system tray launcher, shared localhost Origin API and opt-in version check. Build checks passed; actual Origin 2021 integration and Windows installer use still require user verification. Save your Origin project and exit any previous Hub before installation."
