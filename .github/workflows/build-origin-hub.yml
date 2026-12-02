@@ -33,7 +33,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Use maintained launcher source
         shell: pwsh
-        run: Copy-Item hub/launcher.py build-hub/launcher.py -Force
+        run: |
+          Copy-Item hub/launcher.py build-hub/launcher.py -Force
+          $p = 'build-hub/installer.iss'
+          $s = Get-Content $p -Raw
+          $s = $s.Replace('1.1.0','1.1.1')
+          Set-Content -Path $p -Value $s -Encoding utf8
       - name: Install build dependencies
         working-directory: build-hub
         run: python -m pip install -r requirements-build.txt
@@ -104,8 +109,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view v1.1.0 >/dev/null 2>&1; then
+          if gh release view v1.1.1 >/dev/null 2>&1; then
             echo "Preview release already exists; assets will not be overwritten."
             exit 0
           fi
-          gh release create v1.1.0 release/MaterialsStudioHub-Setup.exe release/SHA256.txt --target "${{ github.sha }}" --title "Origin Hub 1.1.0 Windows Preview" --prerelease --notes "Unsigned Windows x64 per-user installer; no separate Python installation required. Includes system tray launcher, shared localhost Origin API and opt-in verified installer updates. Windows runner build, installation and packaged self-test passed; real Origin 2021 automation and interactive tray behavior still require user verification. Save your Origin project and exit any previous Hub before installation."
+          gh release create v1.1.1 release/MaterialsStudioHub-Setup.exe release/SHA256.txt --target "${{ github.sha }}" --title "Origin Hub 1.1.1 Windows Preview" --prerelease --notes "Unsigned Windows x64 per-user installer; no separate Python installation required. Includes single-instance system tray launcher, explicit icon cleanup, shared localhost Origin API and opt-in verified installer updates. Windows runner build, installation and packaged self-test passed; real Origin 2021 automation and interactive tray behavior still require user verification. Save your Origin project and exit any previous Hub before installation."
