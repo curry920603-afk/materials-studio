@@ -14,7 +14,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = '1.1.0'
+VERSION = '1.1.1'
 REPO = 'curry920603-afk/materials-studio'
 RELEASES = 'https://github.com/' + REPO + '/releases'
 API = 'https://api.github.com/repos/' + REPO + '/releases?per_page=30'
@@ -87,6 +87,37 @@ def download_update(tag):
     target.write_bytes(data)
     return target
 
+def acquire_instance():
+    """Keep a session-local named mutex handle alive for the entire launcher lifetime."""
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    create = kernel.CreateMutexW
+    create.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    create.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    ctypes.set_last_error(0)
+    handle = create(None, False, r'Local\MaterialsStudioHub.SingleInstance')
+    error = ctypes.get_last_error()
+    if not handle:
+        raise ctypes.WinError(error)
+    if error == 183:  # ERROR_ALREADY_EXISTS
+        close(handle)
+        return None
+    return handle
+
+def release_instance(handle):
+    from ctypes import wintypes
+    close = ctypes.WinDLL('kernel32', use_last_error=True).CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    close(handle)
+
+def reopen_existing():
+    # No new tray icon or server. The original instance owns the local endpoint.
+    webbrowser.open('http://127.0.0.1:8765/')
+
 def main():
     import origin_hub as hub
     import pystray
@@ -95,7 +126,7 @@ def main():
     try:
         server = HTTPServer(('127.0.0.1',hub.PORT),hub.Handler)
     except OSError:
-        message('Port 8765 is already in use. Close the previous Hub first.\n請先關閉舊版 Hub。')
+        message('Port 8765 is already in use. Close the previous Hub or open its existing workspace.\n8765 已被使用，請關閉舊版 Hub，或使用已開啟的工作站。')
         return
     try:
         hub.pages = hub.load_pages()
@@ -164,12 +195,21 @@ def main():
     finally:
         stopping.set()
         timer.cancel()
+        # Remove the notification-area icon before potentially slow COM cleanup.
+        try:
+            icon.visible = False
+        except Exception:
+            logging.exception('Tray hide failed')
+        try:
+            icon.stop()
+        except Exception:
+            logging.exception('Tray stop failed')
         try:
             hub.disconnect_origin()
         except Exception:
             logging.exception('Origin detach failed')
-        server.server_close()
-        icon.stop()
+        finally:
+            server.server_close()
     if pending:
         try:
             subprocess.Popen([str(pending[0])])
@@ -183,6 +223,15 @@ def self_test():
     from PIL import Image
     assert version('v1.2.3') == (1,2,3)
     assert version('../bad') is None
+    first = acquire_instance()
+    assert first, 'Unexpected existing Hub in clean test runner'
+    try:
+        assert acquire_instance() is None, 'Duplicate instance was permitted'
+    finally:
+        release_instance(first)
+    again = acquire_instance()
+    assert again, 'Instance guard was not released'
+    release_instance(again)
     assert h.LOCAL == 'http://127.0.0.1:8765'
     assert h.validate_plot({'mode':'iv','measured':[[0,0],[1,1]],'x_label':'Voltage (V)','y_label':'Current (A)'})
     return 0
@@ -190,9 +239,17 @@ def self_test():
 if __name__ == '__main__':
     if '--self-test' in sys.argv:
         sys.exit(self_test())
+    instance = None
     try:
-        main()
+        instance = acquire_instance()
+        if instance is None:
+            reopen_existing()
+        else:
+            main()
     except Exception as e:
         logging.exception('Hub startup failed')
         message(str(e))
         sys.exit(1)
+    finally:
+        if instance:
+            release_instance(instance)
