@@ -1,0 +1,93 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>I–V Plot | Materials Studio</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#172b3b;font:14px/1.55 system-ui,sans-serif}header{background:#142b3c;color:white;padding:20px 28px}header a{color:#a3dfdb}header h1{margin:5px 0;font-size:25px}main{max-width:1550px;margin:auto;padding:20px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px}.panel{background:white;border:1px solid #dce4eb;border-radius:10px;padding:16px;min-width:0}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}button,.upload{border:1px solid #dce4eb;background:white;color:#172b3b;border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}.primary{background:#087e83;color:white;border-color:#087e83}label{display:block;font-size:12px;font-weight:600;margin:9px 0 3px}input,select{font:inherit;max-width:100%;border:1px solid #dce4eb;border-radius:5px;padding:6px}input[type=checkbox]{accent-color:#087e83}input[type=number],select{width:100%}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.plot{width:100%;height:auto;display:block}#drop{border:1px dashed #a4b9c3;padding:12px;border-radius:7px}#msg{white-space:pre-wrap;color:#526879;font-size:12px}#info,.note{color:#647687;font-size:12px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid #e8edf2;font-size:12px}td .label{width:100%;min-width:100px}h2{font-size:16px;margin:0 0 8px}.tablewrap{overflow:auto;margin-top:12px}.check{font-weight:400}input[type=color]{width:43px;padding:2px}@media(max-width:850px){.layout{grid-template-columns:1fr}main{padding:10px}}
+</style></head><body><header><a href="./index.html">← Materials Studio</a><h1>I–V 論文繪圖</h1><div>IV Auto CSV 直讀 · 光響應疊圖 · 本機繪圖，不上傳數據</div></header><main><div class="layout"><div class="panel"><div id="drop"><div class="toolbar"><label class="upload primary" for="files" style="margin:0">＋ 匯入多個 CSV</label><input id="files" type="file" accept=".csv,.tsv,.txt" multiple hidden><button id="demo">示範圖</button><button id="clear">清空</button><button id="svg">匯出 SVG</button><button id="png">匯出 PNG（3600 px）</button></div><div class="note">拖曳 Dark、Tungsten、LED 等 CSV 到這裡。建議使用「平均 I–V（未平滑）」；原始各 Scan 分線保留。</div></div><p id="msg" role="status"></p><svg id="plot" class="plot" xmlns="http://www.w3.org/2000/svg" aria-label="I–V publication plot"></svg><p id="info"></p><div class="tablewrap"><table><thead><tr><th>顯示</th><th>圖例名稱</th><th>顏色</th><th>資料來源</th><th></th></tr></thead><tbody id="curves"></tbody></table></div></div><aside class="panel"><h2>繪圖格式</h2><label>電流單位</label><select id="unit"><option value="auto">自動</option><option>A</option><option>mA</option><option>µA</option><option>nA</option><option>pA</option></select><p class="note">原始 CSV 電流為 A；僅轉換顯示單位。切換單位後請檢查手動 Y 範圍。</p><div class="pair"><div><label>X min (V)</label><input type="number" step="any" id="xmin" placeholder="自動"></div><div><label>X max (V)</label><input type="number" step="any" id="xmax" placeholder="自動"></div><div><label>Y min（顯示單位）</label><input type="number" step="any" id="ymin" placeholder="自動"></div><div><label>Y max（顯示單位）</label><input type="number" step="any" id="ymax" placeholder="自動"></div><div><label>圖寬</label><input type="number" id="width" value="1000" min="600" max="1800"></div><div><label>圖高</label><input type="number" id="height" value="780" min="450" max="1500"></div><div><label>字體大小</label><input type="number" id="font" value="30" min="14" max="42"></div><div><label>線寬</label><input type="number" id="stroke" value="3.5" min="1" max="8" step=".5"></div></div><label>圖例位置</label><select id="legend"><option value="left">左上</option><option value="right">右上</option><option value="none">隱藏</option></select><label class="check"><input id="markers" type="checkbox"> 顯示數據點</label><label class="check"><input id="errors" type="checkbox"> 顯示 ± SD（未平滑）</label><label class="check"><input id="smooth" type="checkbox"> 優先使用 CSV 的 Smooth 欄</label><p class="note">預設 Times New Roman（依本機字型）、白底、黑色四邊框、內向刻度。預設不平滑、不歸零、不擬合。異常 Quality 和無有效 Scan 的點排除；零點校正只使用已匯出的校正欄位。原始資料不改寫。</p></aside></div></main><script>function parseIV(text,name){
+  text=text.replace(/^\uFEFF/,''); const delimiter=text.split(/\r?\n/,1)[0].includes('\t')?'\t':',';
+  const rows=[]; let row=[],v='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){if(q&&text[i+1]==='"'){v+='"';i++;}else q=!q;}else if(!q&&c===delimiter){row.push(v);v='';}else if(!q&&(c==='\n'||c==='\r')){if(c==='\r'&&text[i+1]==='\n')i++;row.push(v);if(row.some(x=>x.trim()))rows.push(row);row=[];v='';}else v+=c;}
+  if(q)throw Error('CSV 引號未閉合');row.push(v);if(row.some(x=>x.trim()))rows.push(row);
+  if(rows.length<2)throw Error('沒有數據');const headers=rows.shift().map(x=>x.trim().toLowerCase());
+  const idx=(...names)=>names.map(n=>headers.indexOf(n.toLowerCase())).find(i=>i>=0)??-1;
+  const x=idx('Voltage_set_V','Voltage_V','Voltage'), mean=idx('Mean_current_A'),smooth=idx('Smooth_current_A'), corrected=idx('Current_corrected_A'),raw=idx('Current_A','Current_raw_A','Current'), y=mean>=0?mean:corrected>=0?corrected:raw;
+  if(x<0||y<0)throw Error('不是支援的 I–V CSV；需要 Voltage_set_V 和電流欄位，電流須為 A。');
+  const num=(r,i)=>i>=0&&r[i]?.trim()!==''&&r[i]!=null&&Number.isFinite(Number(r[i]))?Number(r[i]):null;
+  const val=(r,...keys)=>{const i=idx(...keys);return i>=0?(r[i]||'').trim():'';};
+  const sd=idx('Std_current_A'), valid=idx('Valid_scans'), groups=new Map(); let skipped=0;
+  for(const r of rows){
+    const a=num(r,x),b=num(r,y),quality=val(r,'Quality'), n=num(r,valid);
+    if(a===null||b===null||(quality&&quality!=='ok')||(valid>=0&&!(n>0))){skipped++;continue;}
+    const source=val(r,'Illumination')||(/dark/i.test(name)?'Dark':/tungsten/i.test(name)?'Tungsten':/\bled\b|_led/i.test(name)?'LED':name.replace(/\.[^.]+$/,''));
+    const temp=val(r,'Target_temperature_K','Run_temperature_K','Sample_temperature_K'), run=val(r,'Temperature_run'), cycle=mean<0?val(r,'Cycle'):'',seg=mean<0?val(r,'Segment'):'',sample=val(r,'Sample');
+    const zero=corrected>=0&&mean<0||/^true$/i.test(val(r,'Zero_corrected'));
+    const key=JSON.stringify([source,temp,run,cycle,seg,sample,zero]);
+    if(!groups.has(key)){const label=[source,temp?temp+' K':'',cycle?'Scan '+cycle:'',seg&&seg!==cycle?'Seg '+seg:'',zero?'Zero corrected':''].filter(Boolean).join(' · ');groups.set(key,{label,source,sample,temp,zero,kind:mean>=0?'Average':zero?'Corrected':'Raw',points:[],file:name});}
+    groups.get(key).points.push({x:a,y:b,sd:num(r,sd),smooth:num(r,smooth)});
+  }
+  const result=[...groups.values()];for(const g of result){if(g.kind==='Average')g.points.sort((a,b)=>a.x-b.x);}
+  if(!result.length)throw Error('沒有有效 I–V 點');return {groups:result,skipped};
+}
+function axisTicks(lo,hi){
+  const base=(hi-lo)/5,p=10**Math.floor(Math.log10(base));const step=([1,2,2.5,5,10].find(n=>n*p>=base)||10)*p;
+  const ticks=[];for(let i=Math.ceil(lo/step-1e-9);i<=Math.floor(hi/step+1e-9)&&ticks.length<30;i++)ticks.push(i*step);return {step,ticks};
+}
+(function app(){
+  const $=id=>document.getElementById(id), NS='http://www.w3.org/2000/svg', palette=['#444444','#ef3535','#1263db','#18866f','#8b55ad','#d48624'];
+  let curves=[], serial=0;
+  const settings=['unit','xmin','xmax','ymin','ymax','width','height','font','stroke','legend','markers','errors','smooth'];
+  function message(s){$('msg').textContent=s;}
+  function color(g){return /^dark$/i.test(g.source)?palette[0]:/^tungsten$/i.test(g.source)?palette[1]:/^led$/i.test(g.source)?palette[2]:palette[(g.id+3)%palette.length];}
+  function add(g){g.id=serial++;g.color=color(g);g.visible=true;curves.push(g);}
+  function table(){
+    $('curves').replaceChildren();for(const g of curves){const tr=document.createElement('tr');const td=()=>tr.appendChild(document.createElement('td'));let c=td(),ck=document.createElement('input');ck.type='checkbox';ck.checked=g.visible;ck.onchange=()=>{g.visible=ck.checked;draw();};c.append(ck);
+      c=td();const lab=document.createElement('input');lab.value=g.label;lab.className='label';lab.oninput=()=>{g.label=lab.value;draw();};c.append(lab);
+      c=td();const col=document.createElement('input');col.type='color';col.value=g.color;col.oninput=()=>{g.color=col.value;draw();};c.append(col);
+      c=td();c.textContent=[g.kind,g.points.length+' 點',g.sample,g.file].filter(Boolean).join(' / ');
+      c=td();const del=document.createElement('button');del.textContent='移除';del.onclick=()=>{curves=curves.filter(a=>a!==g);table();draw();};c.append(del);$('curves').append(tr);}
+  }
+  async function load(files){let reports=[];for(const f of files){try{const p=parseIV(await f.text(),f.name);p.groups.forEach(add);reports.push(f.name+'：'+p.groups.length+' 條；排除 '+p.skipped+' 筆無效／非 ok 資料');}catch(e){reports.push(f.name+'：'+e.message);}}table();draw();message(reports.join('\n'));}
+  function draw(){
+    const svg=$('plot');svg.replaceChildren(); const selected=curves.filter(g=>g.visible);
+    const bounded=(id,lo,hi,def)=>Math.max(lo,Math.min(hi,Number($(id).value)||def));
+    const W=bounded('width',600,1800,1000), H=bounded('height',450,1500,780), F=bounded('font',14,42,30), S=bounded('stroke',1,8,3.5);
+    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width',W);svg.setAttribute('height',H);svg.setAttribute('font-family','Times New Roman, Liberation Serif, serif');
+    function el(tag,attrs={},text){const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!=null)n.textContent=text;svg.append(n);return n;}
+    el('rect',{width:W,height:H,fill:'white'});
+    if(!selected.length){el('text',{x:W/2,y:H/2,'text-anchor':'middle',fill:'#777','font-size':F},'Import I–V CSV');$('info').textContent='尚未匯入資料';return;}
+    let max=0;for(const g of selected)for(const p of g.points)max=Math.max(max,Math.abs(p.y),Math.abs(p.smooth??0));
+    const auto=max>=1?'A':max>=1e-3?'mA':max>=1e-6?'µA':max>=1e-9?'nA':'pA';
+    const unit=$('unit').value==='auto'?auto:$('unit').value,k=({A:1,mA:1e3,'µA':1e6,nA:1e9,pA:1e12})[unit];
+    const useSmooth=$('smooth').checked,err=$('errors').checked;
+    const ys=p=>useSmooth&&p.smooth!==null?p.smooth:p.y;
+    const data=selected.flatMap(g=>g.points);
+    let xmin=Infinity,xmax=-Infinity,ymin=Infinity,ymax=-Infinity;
+    for(const p of data){xmin=Math.min(xmin,p.x);xmax=Math.max(xmax,p.x);let y=ys(p)*k,e=err&&!useSmooth?(p.sd??0)*k:0;ymin=Math.min(ymin,y-e);ymax=Math.max(ymax,y+e);}
+    if(xmin===xmax){xmin-=1;xmax+=1;}let span=ymax-ymin||Math.max(Math.abs(ymax),1);ymin-=span*.07;ymax+=span*.07;
+    const bound=(id,d)=>$(id).value.trim()!==''&&Number.isFinite(Number($(id).value))?Number($(id).value):d;
+    xmin=bound('xmin',xmin);xmax=bound('xmax',xmax);ymin=bound('ymin',ymin);ymax=bound('ymax',ymax);
+    if(!(xmin<xmax&&ymin<ymax)){$('info').textContent='座標上下限錯誤';return;}
+    const L=F*4.6,R=W-F*1.2,T=F*1.15,B=H-F*3.1;
+    const X=x=>L+(x-xmin)/(xmax-xmin)*(R-L),Y=y=>B-(y-ymin)/(ymax-ymin)*(B-T);
+    const defs=el('defs'),cp=document.createElementNS(NS,'clipPath');cp.setAttribute('id','plotClip');const rr=document.createElementNS(NS,'rect');for(const [a,b] of Object.entries({x:L,y:T,width:R-L,height:B-T}))rr.setAttribute(a,b);cp.append(rr);defs.append(cp);
+    const fmt=(v,step)=>Math.abs(v)<Math.abs(step)*1e-8?'0':Math.abs(v)>=1e5||Math.abs(v)<1e-4?v.toExponential(2):Number(v.toPrecision(9)).toString();
+    const axis=(min,max,vertical)=>{const {step,ticks}=axisTicks(min,max);for(let j=Math.ceil(min/(step/2)-1e-9);j<=Math.floor(max/(step/2)+1e-9);j++){if(j%2===0)continue;let a=j*step/2;el('path',{d:vertical?`M${L} ${Y(a)}h${F*.18}`:`M${X(a)} ${B}v${-F*.18}`,stroke:'black','stroke-width':S*.65});}
+      for(const a of ticks){el('path',{d:vertical?`M${L} ${Y(a)}h${F*.33}`:`M${X(a)} ${B}v${-F*.33}`,stroke:'black','stroke-width':S*.85});el('text',vertical?{x:L-F*.35,y:Y(a)+F*.3,'text-anchor':'end','font-size':F}:{x:X(a),y:B+F*1.05,'text-anchor':'middle','font-size':F},fmt(a,step));}};
+    axis(xmin,xmax,false);axis(ymin,ymax,true);
+    for(const g of selected){let path=g.points.map((p,i)=>(i?'L':'M')+X(p.x)+' '+Y(ys(p)*k)).join(' ');el('path',{d:path,stroke:g.color,'stroke-width':S,fill:'none','stroke-linejoin':'round','stroke-linecap':'round','clip-path':'url(#plotClip)'});
+      for(const p of g.points){const x=X(p.x),y=Y(ys(p)*k);if(err&&!useSmooth&&p.sd!==null&&p.sd>=0){let a=Y((p.y+p.sd)*k),b=Y((p.y-p.sd)*k),cap=F*.15;el('path',{d:`M${x} ${a}V${b}M${x-cap} ${a}h${cap*2}M${x-cap} ${b}h${cap*2}`,stroke:g.color,'stroke-width':S*.55,'clip-path':'url(#plotClip)'});}if($('markers').checked)el('circle',{cx:x,cy:y,r:S*1.05,fill:g.color,'clip-path':'url(#plotClip)'});}}
+    el('rect',{x:L,y:T,width:R-L,height:B-T,stroke:'black','stroke-width':S,fill:'none'});
+    el('text',{x:(L+R)/2,y:H-F*.65,'text-anchor':'middle','font-size':F*1.22},'Voltage (V)');
+    el('text',{x:F*1.15,y:(T+B)/2,transform:`rotate(-90 ${F*1.15} ${(T+B)/2})`,'text-anchor':'middle','font-size':F*1.22},'Current ('+unit+')');
+    if($('legend').value!=='none'){const right=$('legend').value==='right';const lf=Math.min(F, (B-T-20)/Math.max(selected.length*1.32,1));let x=right?R-Math.min((R-L)*.7,Math.max(...selected.map(g=>g.label.length))*lf*.55+lf*3.5):L+lf*.6;
+      selected.forEach((g,i)=>{let y=T+lf*(.95+i*1.32);el('path',{d:`M${x} ${y}h${lf*2.4}`,stroke:g.color,'stroke-width':S,'stroke-linecap':'round'});el('text',{x:x+lf*2.65,y:y+lf*.32,'font-size':lf},g.label);});}
+    const mixed=new Set(selected.map(g=>g.zero)).size>1;
+    $('info').textContent=selected.length+' 條曲線｜Current '+unit+(useSmooth?'｜有 Smooth 欄才使用，缺值沿用平均；誤差棒停用':'')+(mixed?'｜警告：混用原始與零點校正資料':'');
+  }
+  function save(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);}
+  function svgText(){return new XMLSerializer().serializeToString($('plot'));}
+  $('svg').onclick=()=>{if(curves.some(g=>g.visible))save(new Blob([svgText()],{type:'image/svg+xml;charset=utf-8'}),'IV_plot.svg');};
+  $('png').onclick=()=>{if(!curves.some(g=>g.visible))return;const img=new Image(),u=URL.createObjectURL(new Blob([svgText()],{type:'image/svg+xml;charset=utf-8'}));img.onload=()=>{const c=document.createElement('canvas');c.width=3600;c.height=Math.round(3600*img.height/img.width);c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{if(b)save(b,'IV_plot.png');else message('PNG 匯出失敗');});URL.revokeObjectURL(u);};img.onerror=()=>{URL.revokeObjectURL(u);message('PNG 匯出失敗');};img.src=u;};
+  $('files').onchange=e=>{load([...e.target.files]);e.target.value='';};
+  $('drop').ondragover=e=>{e.preventDefault();};$('drop').ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files]);};
+  $('clear').onclick=()=>{curves=[];table();draw();message('');};
+  $('demo').onclick=()=>{curves=[];for(const [label,f] of [['Dark',1],['Tungsten',1.035],['LED',1.065]]){add({label:label+' (demo)',source:label,kind:'Demo',zero:false,file:'合成示範',points:Array.from({length:21},(_,i)=>{const x=i-10;return{x,y:f*7e-7*x**3,sd:null,smooth:null};})});}table();draw();message('合成示範，非實驗數據。');};
+  settings.forEach(id=>$(id).addEventListener('input',draw));draw();
+})();</script></body></html>
