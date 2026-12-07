@@ -14,7 +14,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-VERSION = '1.1.1'
+VERSION = '1.1.2'
 REPO = 'curry920603-afk/materials-studio'
 RELEASES = 'https://github.com/' + REPO + '/releases'
 API = 'https://api.github.com/repos/' + REPO + '/releases?per_page=30'
@@ -120,6 +120,8 @@ def reopen_existing():
 
 def main():
     import origin_hub as hub
+    import iv_overlay
+    iv_overlay.install(hub)
     import pystray
     from PIL import Image, ImageDraw
     from http.server import HTTPServer
@@ -232,6 +234,10 @@ def self_test():
     again = acquire_instance()
     assert again, 'Instance guard was not released'
     release_instance(again)
+    import iv_overlay
+    iv_overlay.self_test()
+    iv_overlay.install(h)
+    assert h._iv_overlay_installed
     assert h.LOCAL == 'http://127.0.0.1:8765'
     assert h.validate_plot({'mode':'iv','measured':[[0,0],[1,1]],'x_label':'Voltage (V)','y_label':'Current (A)'})
     return 0
